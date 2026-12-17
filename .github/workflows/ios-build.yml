@@ -1,0 +1,31 @@
+name: iOS Build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'iOS/**'
+      - '.github/workflows/ios-build.yml'
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: iOS
+        run: xcodegen generate
+      - name: Build unsigned simulator app
+        run: |
+          xcodebuild \
+            -project iOS/EzzGameBoost.xcodeproj \
+            -scheme EzzGameBoost \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Upload simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: EzzGameBoost-iOS-Simulator
+          path: build/DerivedData/Build/Products/Debug-iphonesimulator/
