@@ -65,7 +65,7 @@ final class SubscriptionService {
         let device = deviceIdentifier()
         let values = ["u": username, "p": password, "d": device]
         request.httpBody = values.map { key, value in
-            "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+            "\(key)=\(formEncode(value))"
         }.joined(separator: "&").data(using: .utf8)
         let result: SubscriptionLogin = try await perform(request)
         guard result.ok, let token = result.token, !token.isEmpty else {
@@ -104,6 +104,12 @@ final class SubscriptionService {
         if let file { items.append(URLQueryItem(name: "f", value: file)) }
         parts.queryItems = items
         return parts.url!
+    }
+
+    private func formEncode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._*")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
     private func deviceIdentifier() -> String {
