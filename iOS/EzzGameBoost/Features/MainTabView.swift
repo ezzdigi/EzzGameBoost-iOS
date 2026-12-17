@@ -149,118 +149,261 @@ private struct HomeScreen: View {
 }
 
 private struct GamingScreen: View {
-    @State private var category = "همه"
+    @State private var servers: [GamingServerEntry] = []
     @State private var favorites: Set<String> = []
-    private let servers = [
-        ("آلمان", "Germany", "WireGuard"),
-        ("هلند", "Netherlands", "WireGuard"),
-        ("ترکیه", "Turkey", "V2Ray / Xray"),
-        ("بلغارستان", "Bulgaria", "AmneziaWG"),
-        ("امارات", "UAE", "WireGuard")
-    ]
+    @State private var isLoading = false
+    @State private var message = "برای دریافت سرورهای اختصاصی، ابتدا در بخش اشتراک پرو وارد شوید."
 
     var body: some View {
-        ScreenScroll(title: "سرور گیمینگ", subtitle: "سرور موردنظر خود را انتخاب کنید") {
-            HStack(spacing: 8) {
-                ForEach(["همه", "WireGuard", "V2Ray"], id: \.self) { item in
-                    Button { category = item } label: {
-                        Text(item).font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(category == item ? .black : EzzPalette.muted)
-                            .padding(.horizontal, 13).padding(.vertical, 9)
-                            .background(category == item ? EzzPalette.orange : EzzPalette.panel, in: Capsule())
-                    }.buttonStyle(.plain)
+        ScreenScroll(title: "سرور گیمینگ", subtitle: "فهرست سرورهای حساب کاربری") {
+            Button {
+                Task { await loadServers() }
+            } label: {
+                HStack {
+                    if isLoading { ProgressView().tint(.black) }
+                    Text(isLoading ? "در حال دریافت..." : "به‌روزرسانی فهرست سرورها")
                 }
-            }
-            VStack(spacing: 10) {
-                ForEach(servers.filter { category == "همه" || (category == "WireGuard" ? $0.2 == "WireGuard" : $0.2.contains("V2Ray")) }, id: \.0) { server in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12).fill(EzzPalette.orange.opacity(0.13))
-                            Image(systemName: "server.rack").foregroundStyle(EzzPalette.orange)
-                        }.frame(width: 43, height: 43)
+                .font(.system(size: 13, weight: .bold))
+                .frame(maxWidth: .infinity).padding(13)
+                .background(EzzPalette.orange, in: RoundedRectangle(cornerRadius: 13))
+                .foregroundStyle(.black)
+            }.disabled(isLoading)
+            Text(message).font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+            VStack(spacing: 9) {
+                ForEach(servers) { server in
+                    HStack(spacing: 11) {
+                        Image(systemName: "server.rack")
+                            .foregroundStyle(EzzPalette.orange)
+                            .frame(width: 40, height: 40)
+                            .background(EzzPalette.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(server.0).font(.system(size: 14, weight: .bold))
-                            Text(server.2).font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+                            Text(server.displayName?.isEmpty == false ? server.displayName! : server.name)
+                                .font(.system(size: 13, weight: .bold))
+                            Text([server.country, server.city, server.group].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • "))
+                                .font(.system(size: 10)).foregroundStyle(EzzPalette.muted)
                         }
                         Spacer()
                         Button {
-                            if favorites.contains(server.0) { favorites.remove(server.0) }
-                            else { favorites.insert(server.0) }
+                            if favorites.contains(server.name) { favorites.remove(server.name) }
+                            else { favorites.insert(server.name) }
                         } label: {
-                            Image(systemName: favorites.contains(server.0) ? "star.fill" : "star")
-                                .foregroundStyle(favorites.contains(server.0) ? EzzPalette.orange : EzzPalette.muted)
-                                .padding(8)
+                            Image(systemName: favorites.contains(server.name) ? "star.fill" : "star")
+                                .foregroundStyle(EzzPalette.orange).padding(7)
                         }.buttonStyle(.plain)
-                        Text("آماده‌سازی").font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(EzzPalette.orange)
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(EzzPalette.orange.opacity(0.10), in: Capsule())
                     }
-                    .padding(13).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 17))
+                    .padding(12).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 15))
                 }
             }
-            InfoNote(text: "فهرست بالا نمونه اولیه رابط است؛ دریافت کانفیگ و اتصال VPN هنوز پیاده‌سازی نشده است.")
+            InfoNote(text: "کانفیگ‌ها از API اشتراک دریافت می‌شوند. اجرای تونل WireGuard و AmneziaWG هنوز به موتور Network Extension و مجوز اپل نیاز دارد؛ بنابراین دکمه اتصال جعلی نمایش داده نمی‌شود.")
+        }
+        .task {
+            if KeychainStore.read(account: "subscription-token") != nil { await loadServers() }
+        }
+    }
+
+    @MainActor
+    private func loadServers() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let catalog = try await SubscriptionService.shared.gamingServers(file: "wireguard.json")
+            servers = catalog.configs
+            message = servers.isEmpty ? "در حساب کاربری هنوز سروری ثبت نشده است." : "\(servers.count) سرور دریافت شد."
+        } catch {
+            message = error.localizedDescription
         }
     }
 }
 
 private struct DNSScreen: View {
     @State private var customDomain = ""
-    @State private var showInfo = false
+    @State private var resolvers: [PublicDNSResolver] = []
+    @State private var isLoading = false
+    @State private var isTesting = false
+    @State private var message = "فهرست DNS هنوز دریافت نشده است."
+    @State private var latencyText = ""
 
     var body: some View {
-        ScreenScroll(title: "DNS گیمینگ", subtitle: "مدیریت DNS و بررسی کیفیت پاسخ‌گویی") {
+        ScreenScroll(title: "DNS گیمینگ", subtitle: "فهرست DNSهای عمومی و بررسی تأخیر شبکه") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("وضعیت اتصال", systemImage: "network")
                         .font(.system(size: 14, weight: .bold))
                     Spacer()
-                    Text("متصل نیست").font(.system(size: 11, weight: .bold)).foregroundStyle(EzzPalette.muted)
+                    Text("بدون تونل فعال").font(.system(size: 11, weight: .bold)).foregroundStyle(EzzPalette.muted)
                 }
-                HStack(spacing: 8) {
-                    Circle().fill(EzzPalette.muted).frame(width: 8, height: 8)
-                    Text("برای فعال‌سازی، موتور DNS مخصوص iOS لازم است")
-                        .font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+                Text("در iOS تغییر DNS دستگاه از داخل برنامه به موتور Network Extension نیاز دارد؛ این بخش فعلاً فهرست و آزمون شبکه را انجام می‌دهد.")
+                    .font(.system(size: 11)).foregroundStyle(EzzPalette.muted).lineSpacing(4)
+                Button {
+                    Task { await loadResolvers() }
+                } label: {
+                    HStack {
+                        if isLoading { ProgressView().tint(.black) }
+                        Text(isLoading ? "در حال دریافت..." : "دریافت DNSهای سالم")
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(maxWidth: .infinity).padding(13)
+                    .background(EzzPalette.orange, in: RoundedRectangle(cornerRadius: 13))
+                    .foregroundStyle(.black)
+                }.disabled(isLoading)
+                Text(message).font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+                if !resolvers.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(resolvers.prefix(12)) { resolver in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(resolver.ip).font(.system(size: 12, weight: .semibold))
+                                    Text("کشور: \(resolver.countryID ?? "نامشخص")")
+                                        .font(.system(size: 10)).foregroundStyle(EzzPalette.muted)
+                                }
+                                Spacer()
+                                Text("\(Int((resolver.reliability ?? 0) * 100))٪")
+                                    .font(.system(size: 11, weight: .bold)).foregroundStyle(EzzPalette.orange)
+                            }
+                            .padding(11).background(EzzPalette.background, in: RoundedRectangle(cornerRadius: 11))
+                        }
+                    }
                 }
                 Divider().overlay(.white.opacity(0.08))
-                Text("دامنه برای تست دستی").font(.system(size: 13, weight: .bold))
+                Text("آزمون تأخیر دامنه").font(.system(size: 13, weight: .bold))
                 TextField("مثلاً example.com", text: $customDomain)
                     .textInputAutocapitalization(.never).keyboardType(.URL)
+                    .autocorrectionDisabled()
                     .padding(13).background(EzzPalette.background, in: RoundedRectangle(cornerRadius: 12))
-                Button { showInfo = true } label: {
-                    Label("آماده‌سازی تست DNS", systemImage: "waveform.path")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(maxWidth: .infinity).padding(14)
-                        .background(EzzPalette.orange, in: RoundedRectangle(cornerRadius: 13))
-                        .foregroundStyle(.black)
-                }.buttonStyle(.plain)
+                Button {
+                    Task { await testDomain() }
+                } label: {
+                    HStack {
+                        if isTesting { ProgressView().tint(.black) }
+                        Text(isTesting ? "در حال بررسی..." : "اندازه‌گیری تأخیر HTTPS")
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(maxWidth: .infinity).padding(13)
+                    .background(EzzPalette.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                    .foregroundStyle(EzzPalette.orange)
+                }.disabled(isTesting)
+                if !latencyText.isEmpty {
+                    Text(latencyText).font(.system(size: 12, weight: .semibold)).foregroundStyle(EzzPalette.orange)
+                }
             }
             .padding(16).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 20))
-            InfoNote(text: "در نسخه بعد، فهرست DNSهای سالم، انتخاب بر اساس موقعیت، تست پینگ و تست سرعت به این بخش متصل می‌شود.")
         }
-        .alert("قابلیت در دست پیاده‌سازی", isPresented: $showInfo) {
-            Button("باشه", role: .cancel) {}
-        } message: {
-            Text("این دکمه فعلاً تست شبکه اجرا نمی‌کند. اتصال واقعی باید از طریق قابلیت‌های مجاز Network Extension در iOS انجام شود.")
+    }
+
+    @MainActor
+    private func loadResolvers() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            resolvers = try await DNSCatalogService.shared.loadHealthy()
+            message = "\(resolvers.count) DNS با قابلیت اطمینان حداقل ۹۰٪ دریافت شد."
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func testDomain() async {
+        isTesting = true
+        defer { isTesting = false }
+        do {
+            let result = try await NetworkDiagnostics.measureHTTPSLatency(host: customDomain)
+            latencyText = "تأخیر برقراری TCP روی HTTPS: \(result.milliseconds) ms"
+        } catch {
+            latencyText = error.localizedDescription
         }
     }
 }
 
 private struct ProScreen: View {
+    @State private var username = ""
+    @State private var password = ""
+    @State private var isBusy = false
+    @State private var isLoggedIn = KeychainStore.read(account: "subscription-token") != nil
+    @State private var statusText = "برای مشاهده وضعیت، وارد حساب کاربری شوید."
+    @State private var errorText = ""
+
     var body: some View {
-        ScreenScroll(title: "اشتراک پرو", subtitle: "مدیریت حساب کاربری و وضعیت اشتراک") {
-            VStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 48)).foregroundStyle(EzzPalette.orange)
-                Text("حساب کاربری").font(.system(size: 18, weight: .bold))
-                Text("برای مشاهده اطلاعات حساب، ابتدا اتصال به سرویس حساب کاربری پیکربندی می‌شود.")
-                    .font(.system(size: 12)).foregroundStyle(EzzPalette.muted)
-                    .multilineTextAlignment(.center)
-                Text("ورود و همگام‌سازی در مرحله بعد فعال می‌شود")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(EzzPalette.orange)
+        ScreenScroll(title: "اشتراک پرو", subtitle: "حساب کاربری") {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 42)).foregroundStyle(EzzPalette.orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("حساب کاربری").font(.system(size: 17, weight: .bold))
+                        Text(isLoggedIn ? "نشست ذخیره‌شده در Keychain" : "ورود به حساب EzzGameBoost")
+                            .font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+                    }
+                }
+                if isLoggedIn {
+                    Text(statusText).font(.system(size: 13, weight: .semibold)).foregroundStyle(EzzPalette.orange)
+                    Button("بررسی وضعیت اشتراک") {
+                        Task { await refreshStatus() }
+                    }
+                    .buttonStyle(.borderedProminent).tint(EzzPalette.orange).foregroundStyle(.black)
+                    Button("خروج از حساب", role: .destructive) {
+                        SubscriptionService.shared.logout()
+                        isLoggedIn = false
+                        statusText = "از حساب خارج شدید."
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    TextField("نام کاربری", text: $username)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .padding(13).background(EzzPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                    SecureField("رمز عبور", text: $password)
+                        .padding(13).background(EzzPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                    Button {
+                        Task { await login() }
+                    } label: {
+                        HStack {
+                            if isBusy { ProgressView().tint(.black) }
+                            Text(isBusy ? "در حال ورود..." : "ورود به حساب")
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(maxWidth: .infinity).padding(13)
+                        .background(EzzPalette.orange, in: RoundedRectangle(cornerRadius: 13))
+                        .foregroundStyle(.black)
+                    }.disabled(isBusy || username.isEmpty || password.isEmpty)
+                }
+                if !errorText.isEmpty {
+                    Text(errorText).font(.system(size: 11)).foregroundStyle(.red)
+                }
+                Text("توکن ورود در Keychain دستگاه نگهداری می‌شود و در UserDefaults ذخیره نمی‌شود.")
+                    .font(.system(size: 10)).foregroundStyle(EzzPalette.muted).lineSpacing(4)
             }
-            .frame(maxWidth: .infinity).padding(25)
-            .background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 22))
+            .padding(17).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .task {
+            if isLoggedIn { await refreshStatus() }
+        }
+    }
+
+    @MainActor
+    private func login() async {
+        isBusy = true
+        errorText = ""
+        defer { isBusy = false }
+        do {
+            _ = try await SubscriptionService.shared.login(username: username, password: password)
+            password = ""
+            isLoggedIn = true
+            await refreshStatus()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func refreshStatus() async {
+        do {
+            let status = try await SubscriptionService.shared.status()
+            statusText = status.active
+                ? "اشتراک فعال" + (status.expires.map { " • پایان: \($0)" } ?? "")
+                : "اشتراک فعال نیست"
+        } catch {
+            errorText = error.localizedDescription
+            if case APIError.notAuthenticated = error { isLoggedIn = false }
         }
     }
 }
