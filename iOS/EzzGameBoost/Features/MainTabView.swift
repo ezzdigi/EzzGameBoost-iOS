@@ -403,7 +403,7 @@ private struct ProScreen: View {
                 : "اشتراک فعال نیست"
         } catch {
             errorText = error.localizedDescription
-            if case APIError.notAuthenticated = error { isLoggedIn = false }
+            if let apiError = error as? APIError, case .notAuthenticated = apiError { isLoggedIn = false }
         }
     }
 }
