@@ -1,31 +1,41 @@
 name: iOS Build
+
 on:
   workflow_dispatch:
   push:
     paths:
       - 'iOS/**'
       - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
         working-directory: iOS
         run: xcodegen generate
-      - name: Build unsigned simulator app
-        run: |
-          xcodebuild \
-            -project iOS/EzzGameBoost.xcodeproj \
-            -scheme EzzGameBoost \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO
+      - name: Build unsigned iOS Simulator app
+        run: >-
+          xcodebuild
+          -project iOS/EzzGameBoost.xcodeproj
+          -scheme EzzGameBoost
+          -destination 'generic/platform=iOS Simulator'
+          -configuration Debug
+          -derivedDataPath build/DerivedData
+          CODE_SIGNING_ALLOWED=NO
       - name: Upload simulator build
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: EzzGameBoost-iOS-Simulator
           path: build/DerivedData/Build/Products/Debug-iphonesimulator/
+          if-no-files-found: error
