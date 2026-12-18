@@ -49,6 +49,9 @@ struct V2ServerEntry: Identifiable {
     let id: String
     let name: String
     let link: String
+    let group: String?
+    let country: String?
+    let city: String?
 }
 
 final class SubscriptionService {
@@ -85,6 +88,40 @@ final class SubscriptionService {
         let token = try sessionToken()
         let request = URLRequest(url: endpoint(action: "list", token: token, file: file))
         return try await perform(request)
+    }
+
+    func v2Servers() async throws -> [V2ServerEntry] {
+        let token = try sessionToken()
+        let url = endpoint(action: "list", token: token, file: "v2ray.json")
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.invalidResponse
+        }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw APIError.decoding
+        }
+        var result: [V2ServerEntry] = []
+        let configs = root["configs"] as? [[String: Any]] ?? []
+        for (index, item) in configs.enumerated() {
+            let link = ["link", "uri", "url", "config", "conf", "vless", "vmess", "trojan", "ss"]
+                .compactMap { item[$0] as? String }
+                .first { $0.contains("://") } ?? ""
+            guard ["vless://", "vmess://", "trojan://", "ss://"].contains(where: { link.lowercased().hasPrefix($0) }) else { continue }
+            let name = (item["displayName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (item["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? "V2Gaming \(index + 1)"
+            result.append(V2ServerEntry(id: "v2-\(index)-\(name)", name: name, link: link,
+                                        group: item["group"] as? String,
+                                        country: item["country"] as? String,
+                                        city: item["city"] as? String))
+        }
+        let links = root["links"] as? [String] ?? []
+        for (index, link) in links.enumerated() where ["vless://", "vmess://", "trojan://", "ss://"].contains(where: { link.lowercased().hasPrefix($0) }) {
+            result.append(V2ServerEntry(id: "v2-link-\(index)", name: "V2Gaming \(index + 1)", link: link, group: nil, country: nil, city: nil))
+        }
+        return result
     }
 
     func logout() {
