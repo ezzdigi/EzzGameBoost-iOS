@@ -300,8 +300,10 @@ private struct FavoritesScreen: View {
             do {
                 async let wg = SubscriptionService.shared.gamingServers(file: "wireguard.json")
                 async let v2 = SubscriptionService.shared.v2Servers()
-                servers = try await wg.configs
-                v2Servers = try await v2
+                let wgResult = try await wg
+                let v2Result = try await v2
+                servers = wgResult.configs
+                v2Servers = v2Result
                 message = "فهرست علاقه‌مندی‌ها به‌روز شد."
             } catch {
                 message = error.localizedDescription
