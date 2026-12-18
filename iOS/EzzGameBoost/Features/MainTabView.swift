@@ -150,7 +150,8 @@ private struct HomeScreen: View {
 
 private struct GamingScreen: View {
     @State private var servers: [GamingServerEntry] = []
-    @State private var favorites: Set<String> = []
+    @State private var v2Servers: [V2ServerEntry] = []
+    @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "ezz.favorite.ids") ?? [])
     @State private var isLoading = false
     @State private var message = "برای دریافت سرورهای اختصاصی، ابتدا در بخش اشتراک پرو وارد شوید."
 
@@ -169,7 +170,9 @@ private struct GamingScreen: View {
                 .foregroundStyle(.black)
             }.disabled(isLoading)
             Text(message).font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
-            VStack(spacing: 9) {
+            if !servers.isEmpty {
+                Text("WireGuard Gaming").font(.system(size: 14, weight: .bold))
+                VStack(spacing: 9) {
                 ForEach(servers) { server in
                     HStack(spacing: 11) {
                         Image(systemName: "server.rack")
@@ -193,8 +196,39 @@ private struct GamingScreen: View {
                     }
                     .padding(12).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 15))
                 }
+                }
             }
-            InfoNote(text: "کانفیگ‌ها از API اشتراک دریافت می‌شوند. اجرای تونل WireGuard و AmneziaWG هنوز به موتور Network Extension و مجوز اپل نیاز دارد؛ بنابراین دکمه اتصال جعلی نمایش داده نمی‌شود.")
+            if !v2Servers.isEmpty {
+                Text("V2Gaming").font(.system(size: 14, weight: .bold))
+                VStack(spacing: 9) {
+                    ForEach(v2Servers) { server in
+                        HStack(spacing: 11) {
+                            Image(systemName: "network")
+                                .foregroundStyle(EzzPalette.orange)
+                                .frame(width: 40, height: 40)
+                                .background(EzzPalette.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(server.name).font(.system(size: 13, weight: .bold))
+                                Text([server.country, server.city, server.group].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • "))
+                                    .font(.system(size: 10)).foregroundStyle(EzzPalette.muted)
+                            }
+                            Spacer()
+                            Button {
+                                if favorites.contains(server.id) { favorites.remove(server.id) }
+                                else { favorites.insert(server.id) }
+                            } label: {
+                                Image(systemName: favorites.contains(server.id) ? "star.fill" : "star")
+                                    .foregroundStyle(EzzPalette.orange).padding(7)
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(12).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 15))
+                    }
+                }
+            }
+            InfoNote(text: "فهرست WireGuard و V2Gaming از API اشتراک دریافت می‌شود. اتصال واقعی هنوز به موتورهای Network Extension و مجوز اپل نیاز دارد؛ بنابراین وضعیت اتصال جعلی نمایش داده نمی‌شود.")
+        }
+        .onChange(of: favorites) { newValue in
+            UserDefaults.standard.set(Array(newValue), forKey: "ezz.favorite.ids")
         }
         .task {
             if KeychainStore.read(account: "subscription-token") != nil { await loadServers() }
@@ -205,12 +239,23 @@ private struct GamingScreen: View {
     private func loadServers() async {
         isLoading = true
         defer { isLoading = false }
+        async let wgResult = SubscriptionService.shared.gamingServers(file: "wireguard.json")
+        async let v2Result = SubscriptionService.shared.v2Servers()
         do {
-            let catalog = try await SubscriptionService.shared.gamingServers(file: "wireguard.json")
+            let catalog = try await wgResult
             servers = catalog.configs
-            message = servers.isEmpty ? "در حساب کاربری هنوز سروری ثبت نشده است." : "\(servers.count) سرور دریافت شد."
         } catch {
             message = error.localizedDescription
+        }
+        do {
+            v2Servers = try await v2Result
+        } catch {
+            if servers.isEmpty { message = error.localizedDescription }
+        }
+        if !servers.isEmpty || !v2Servers.isEmpty {
+            message = "\(servers.count) سرور WireGuard و \(v2Servers.count) سرور V2Gaming دریافت شد."
+        } else if message.isEmpty {
+            message = "در حساب کاربری هنوز سروری ثبت نشده است."
         }
     }
 }
