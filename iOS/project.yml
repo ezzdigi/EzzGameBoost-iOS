@@ -8,6 +8,8 @@ settings:
     SWIFT_VERSION: 5.9
     PRODUCT_BUNDLE_IDENTIFIER: com.ezzdigi.ezzgameboost.ios
     INFOPLIST_KEY_CFBundleDisplayName: EzzGameBoost
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
     TARGETED_DEVICE_FAMILY: "1"
 targets:
   EzzGameBoost:
