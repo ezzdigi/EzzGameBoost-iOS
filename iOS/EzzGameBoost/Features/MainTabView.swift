@@ -12,6 +12,7 @@ private enum EzzPalette {
 enum AppTab: String, CaseIterable, Identifiable {
     case home = "خانه"
     case gaming = "گیمینگ"
+    case favorites = "علاقه‌مندی‌ها"
     case dns = "DNS"
     case pro = "اشتراک پرو"
     case stats = "آمار"
@@ -21,6 +22,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house.fill"
         case .gaming: return "gamecontroller.fill"
+        case .favorites: return "star.fill"
         case .dns: return "network"
         case .pro: return "crown.fill"
         case .stats: return "chart.xyaxis.line"
@@ -39,6 +41,7 @@ struct MainTabView: View {
                 switch selected {
                 case .home: HomeScreen(onSelect: { selected = $0 })
                 case .gaming: GamingScreen()
+                case .favorites: FavoritesScreen()
                 case .dns: DNSScreen()
                 case .pro: ProScreen()
                 case .stats: StatsScreen()
@@ -257,6 +260,72 @@ private struct GamingScreen: View {
         } else if message.isEmpty {
             message = "در حساب کاربری هنوز سروری ثبت نشده است."
         }
+    }
+}
+
+private struct FavoritesScreen: View {
+    @State private var servers: [GamingServerEntry] = []
+    @State private var v2Servers: [V2ServerEntry] = []
+    @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "ezz.favorite.ids") ?? [])
+    @State private var message = "در حال دریافت فهرست علاقه‌مندی‌ها..."
+
+    var body: some View {
+        ScreenScroll(title: "علاقه‌مندی‌ها", subtitle: "سرورهای ذخیره‌شده برای دسترسی سریع") {
+            if favorites.isEmpty {
+                InfoNote(text: "هنوز سروری به علاقه‌مندی‌ها اضافه نشده است. در بخش گیمینگ روی ستاره کنار سرور بزنید.")
+            } else {
+                if !servers.filter({ favorites.contains($0.name) }).isEmpty {
+                    Text("WireGuard Gaming").font(.system(size: 14, weight: .bold))
+                    ForEach(servers.filter { favorites.contains($0.name) }) { server in
+                        favoriteRow(name: server.displayName?.isEmpty == false ? server.displayName! : server.name,
+                                    detail: [server.country, server.city, server.group].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • "),
+                                    id: server.name)
+                    }
+                }
+                if !v2Servers.filter({ favorites.contains($0.id) }).isEmpty {
+                    Text("V2Gaming").font(.system(size: 14, weight: .bold))
+                    ForEach(v2Servers.filter { favorites.contains($0.id) }) { server in
+                        favoriteRow(name: server.name,
+                                    detail: [server.country, server.city, server.group].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • "),
+                                    id: server.id)
+                    }
+                }
+            }
+            Text(message).font(.system(size: 11)).foregroundStyle(EzzPalette.muted)
+        }
+        .onChange(of: favorites) { newValue in
+            UserDefaults.standard.set(Array(newValue), forKey: "ezz.favorite.ids")
+        }
+        .task {
+            do {
+                async let wg = SubscriptionService.shared.gamingServers(file: "wireguard.json")
+                async let v2 = SubscriptionService.shared.v2Servers()
+                servers = try await wg.configs
+                v2Servers = try await v2
+                message = "فهرست علاقه‌مندی‌ها به‌روز شد."
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    private func favoriteRow(name: String, detail: String, id: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "star.fill").foregroundStyle(EzzPalette.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: 13, weight: .bold))
+                if !detail.isEmpty {
+                    Text(detail).font(.system(size: 10)).foregroundStyle(EzzPalette.muted)
+                }
+            }
+            Spacer()
+            Button {
+                favorites.remove(id)
+            } label: {
+                Image(systemName: "star.slash").foregroundStyle(EzzPalette.muted).padding(8)
+            }.buttonStyle(.plain)
+        }
+        .padding(12).background(EzzPalette.panel, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
